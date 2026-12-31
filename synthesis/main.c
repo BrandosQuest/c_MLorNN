@@ -4,6 +4,7 @@
 #include "types.h"
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <time.h>
 
 //gcc main.c -lm -o main
 
@@ -81,6 +82,7 @@ void visualize_samples(float* array, int num_samples, int mu, int sigma) {
 
 
 int main(){
+    srand((unsigned int)time(NULL)); // Seed the RNG once at program start
 
     float mu = 0.0;      // Mean
     float sigma = 1.0;   // Standard deviation
