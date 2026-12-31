@@ -12,8 +12,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-void generate_normal_samples(float* array, float mu, float sigma, int num_samples) {
-    printf("Generating %d samples from N(%.2f, %.2f) (mu, sigma)\n", num_samples, mu, sigma);
+void generate_normal_samples1d(sample1d* array, float mu, float sigma, int num_samples, int class) {
+    printf("Generating %d samples1d from N(%.2f, %.2f) (mu, sigma)\n", num_samples, mu, sigma);
     for (int i = 0; i < num_samples; i += 2) {
         // 1. Generate two uniform random numbers in (0, 1]
         double u1 = ((double)rand() + 1.0) / ((double)RAND_MAX + 1.0);
@@ -27,70 +27,109 @@ void generate_normal_samples(float* array, float mu, float sigma, int num_sample
         double z1 = radius * sin(angle);
 
         // 3. Scale and shift from N(0, 1) to N(mu, sigma^2), then store as float
-        array[i] = (float)(mu + sigma * z0);
+        array[i].features.x = (float)(mu + sigma * z0);
+        array[i].class = class;
 
         // Guard against out-of-bounds write when num_samples is odd
         if (i + 1 < num_samples) {
-            array[i + 1] = (float)(mu + sigma * z1);
+            array[i + 1].features.x = (float)(mu + sigma * z1);
+            array[i + 1].class = class;
+
         }
     }
 }
 
-void print_samples(float* array, int num_samples) {
-    printf("Samples:\n");
+void print_samples1d(sample1d* array, int num_samples) {
+    printf("Samples1d:\n");
     for (int i = 0; i < num_samples; i++) {
-        printf("%f ", array[i]);
+        printf("%f ", array[i].features.x);
     }
     printf("\n");
 }
 
-int get_terminal_width(void) {
-    struct winsize w;
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == -1) {
-        return 80; // Fallback if stdout is piped/redirected
+// int get_terminal_width(void) {
+//     struct winsize w;
+//     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == -1) {
+//         return 80; // Fallback if stdout is piped/redirected
+//     }
+//     return w.ws_col;
+// }
+
+
+int save_samples1d_csv(const char* filename, sample1d* array, int num_samples) {
+    FILE* fp = fopen(filename, "w");
+    if (fp == NULL) {
+        perror("Error opening CSV file");
+        return -1;
     }
-    return w.ws_col;
+
+    // Header row
+    fprintf(fp, "x,class\n");
+
+    // Data rows
+    for (int i = 0; i < num_samples; i++) {
+        fprintf(fp, "%.6f,%d\n", array[i].features.x, array[i].class);
+    }
+
+    fclose(fp);
+    return 0;
 }
 
-void visualize_samples(float* array, int num_samples, int mu, int sigma) {
-    // Placeholder for visualization logic
-    // This function would typically create a histogram or plot of the samples
-    printf("Visualizing %d samples...\n", num_samples);
-
-    int terminal_width = get_terminal_width();
-    printf("Terminal width: %d columns\n", terminal_width);
-
-    float min, max = array[0];
-    for(int i=1; i<num_samples; i++){
-        if (min>array[i])
-            min=array[i];
-        if (max>array[i])
-            max=array[i];
-    }
-    float interval_start=min-sigma;
-    float interval_end=max+sigma;
-    float total_interval_legnth=interval_end-interval_start;
-
-    for(int i=0; i<terminal_width; i++){
-        
+void plot_samples1d_gnuplot(const char* csv_filename, int num_samples, float mu, float sigma) {
+    // On Windows, replace popen/pclose with _popen/_pclose
+    FILE* gp = popen("gnuplot -persistent", "w");
+    if (gp == NULL) {
+        perror("Error launching gnuplot (is it installed and in your PATH?)");
+        return;
     }
 
-    
-    // Replace with actual visualization logic
+    fprintf(gp, "set datafile separator ','\n");
+    fprintf(gp, "set title '1-D Samples vs Theoretical Gaussian (mu=%.2f, sigma=%.2f)'\n", mu, sigma);
+    fprintf(gp, "set xlabel 'x'\n");
+    fprintf(gp, "set ylabel 'Density'\n");
+    fprintf(gp, "set grid\n");
 
+    // Histogram binning setup (normalized so total area = 1, matching the PDF)
+    fprintf(gp, "binwidth = %.4f\n", sigma / 3.0f);
+    fprintf(gp, "bin(x, w) = w * floor(x / w) + w / 2.0\n");
+    fprintf(gp, "set boxwidth binwidth * 0.9\n");
+    fprintf(gp, "set style fill solid 0.4 border -1\n");
+
+    // Theoretical Gaussian PDF
+    fprintf(gp, "mu = %f\n", mu);
+    fprintf(gp, "sigma = %f\n", sigma);
+    fprintf(gp, "gauss(x) = (1.0 / (sigma * sqrt(2.0 * pi))) * exp(-0.5 * ((x - mu) / sigma)**2)\n");
+
+    // Plot: 1) normalized histogram, 2) theoretical curve, 3) raw 1-D points colored by class along y=0
+    fprintf(gp,
+        "plot '%s' skip 1 using (bin($1, binwidth)):(1.0 / (%d * binwidth)) smooth freq with boxes title 'Histogram', "
+        "gauss(x) with lines lw 2 lc rgb 'red' title 'Theoretical PDF', "
+        "'%s' skip 1 using 1:(0):($2 + 1) with points pt 7 ps 1.2 lc variable title 'Samples (by class)'\n",
+        csv_filename, num_samples, csv_filename
+    );
+
+    fflush(gp);
+    pclose(gp);
 }
-
 
 int main(){
     srand((unsigned int)time(NULL)); // Seed the RNG once at program start
+    char s[64];
+    time_t now = time(NULL);
+    struct tm *t = localtime(&now);
+    strftime(s, sizeof(s), "samples1d_%Y-%m-%d_%H-%M-%S.csv", t);
 
-    float mu = 0.0;      // Mean
-    float sigma = 1.0;   // Standard deviation
-    int num_samples = 10;
-    float samples[num_samples];
+    float mu = 2.0;      // Mean
+    float sigma = 10.0;   // Standard deviation
+    int num_samples = 500;
+    sample1d samples_w1[num_samples];
+    int w1=1;
 
-    generate_normal_samples(samples, mu, sigma, num_samples);
-    print_samples(samples, num_samples);
-    visualize_samples(samples, num_samples, mu, sigma);
+    generate_normal_samples1d(samples_w1, mu, sigma, num_samples, w1);
+    //print_samples1d(samples_w1, num_samples);
+
+    if (save_samples1d_csv(s, samples_w1, num_samples) == 0) {
+        plot_samples1d_gnuplot(s, num_samples, mu, sigma);
+    }
     return 0;
 }
