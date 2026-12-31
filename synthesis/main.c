@@ -7,6 +7,8 @@
 #include <time.h>
 
 //gcc main.c -lm -o main
+//gcc -g -O0 main.c -lm -o main //debug symbols
+
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -125,9 +127,19 @@ int main(){
     sample1d samples_w1[num_samples];
     int w1=1;
 
+    float mu2 = -2.0;      // Mean
+    float sigma2 = 5.0;   // Standard deviation
+    int num_samples2 = 500;
+    sample1d samples_w2[num_samples2];
+    int w2=2;
+
     generate_normal_samples1d(samples_w1, mu, sigma, num_samples, w1);
+    generate_normal_samples1d(samples_w2, mu2, sigma2, num_samples2, w2);
     //print_samples1d(samples_w1, num_samples);
 
+    if (save_samples1d_csv(s, samples_w1, num_samples) == 0) {
+        plot_samples1d_gnuplot(s, num_samples, mu, sigma);
+    }
     if (save_samples1d_csv(s, samples_w1, num_samples) == 0) {
         plot_samples1d_gnuplot(s, num_samples, mu, sigma);
     }
